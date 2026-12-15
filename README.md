@@ -19,6 +19,16 @@ table renames and, on request, drops.
 > your cold data. Read [Protecting QuestDB's files](#protecting-questdbs-files) before
 > you point Databricks at them.
 
+> [!IMPORTANT]
+> **Sync well within QuestDB's garbage collection grace period**
+> (`cold.storage.gc.partition.grace.period`, 30 minutes by default), for example every
+> 15 minutes from cron. When QuestDB moves or drops a partition it deletes the old
+> object after that period. If Databricks still points at it, Databricks does **not**
+> fail: it reads the partition as empty, so a moved partition's rows silently go
+> missing from queries until the next sync (verified: 197 rows instead of 269). A sync
+> that finds the catalog had gone stale says so and exits with code 2, so cron
+> monitoring can alert on it.
+
 ## Protecting QuestDB's files
 
 QuestDB must stay the only writer and deleter of its cold storage. Anything else that
@@ -102,9 +112,12 @@ A hash of the registered partitions is kept in the table property
 Unity Catalog REST call: **an unchanged table costs no Databricks compute**, so a
 15-minute cron does not keep a warehouse running.
 
-Additions run before removals, as separate statements. A partition that moved is
-therefore visible twice for the second or so between them; Unity Catalog has no
-transaction across partition statements, and `RENAME PARTITION` is not metadata-only.
+**A sync is not one atomic commit.** Additions run before removals, as separate
+statements, because Unity Catalog has no transaction across partition statements and
+`RENAME PARTITION` is not metadata-only. A partition that moved is therefore counted
+twice for the second or so between them (dropping first would undercount instead). If
+a run stops between the two, the duplicate stays until the next run, which removes it:
+the old folder is no longer one QuestDB serves.
 
 ## Querying
 
@@ -201,11 +214,13 @@ python questdb_to_databricks.py --catalog main --schema questdb --all-tables
 | `--verify-read-only` | have Unity Catalog confirm it cannot write to the location first |
 | `--no-ns-view` | do not create the `<table>_ts` view for nanosecond tables |
 
-Run it more often than QuestDB's garbage collection grace period. If QuestDB deletes an
-object Databricks still references, Databricks does **not** raise an error: it treats
-the partition as empty, so queries silently return fewer rows until the next sync
-(verified: a table read 197 rows instead of 269 after QuestDB garbage collected two
-partitions, and matched QuestDB again after the sync).
+Exit codes: `0` success; `1` a table failed (others still sync); `2` everything
+synced, but the catalog had been stale: some registered partitions pointed at objects
+QuestDB had already deleted, so queries saw outdated data for them before this run (a
+moved partition read as empty; a dropped one kept its rows until the deletion). See
+the note at the top: sync more often. When QuestDB returns no partitions at all for a
+table, nothing is reported as stale and the sync refuses to empty the table unless
+`--allow-empty` is given.
 
 ### Renames and drops
 
@@ -269,9 +284,8 @@ QDB_IT=1 QDB_IT_DIR=/path/to/test-env QDB_IT_S3_BUCKET=my-test-bucket QDB_IT_AWS
 | `QDB_IT_AWS_PROFILE` | AWS profile for reading it (default: the AWS default credential chain) |
 
 The Databricks scenarios (moves, drops, sync after garbage collection, renames) are
-run by hand against a scratch schema; see [DESIGN.md](DESIGN.md).
-
-See [DESIGN.md](DESIGN.md) for the design and what was verified on Databricks.
+run by hand against a scratch schema. See [DESIGN.md](DESIGN.md) for the design and
+what was verified on Databricks.
 
 ## License
 

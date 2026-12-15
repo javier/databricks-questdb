@@ -129,6 +129,25 @@ def plan(wanted, registered):
     return to_add, to_drop
 
 
+def stale_bases(to_drop, partitions):
+    """Registered folders QuestDB no longer reports in any state: it has garbage collected them.
+
+    QuestDB lists a replaced or dropped partition as `deleting` until its grace period
+    ends and removes the object only then, so a registered folder missing from
+    table_cold_partitions() altogether was deleted while Databricks still pointed at
+    it: the previous sync ran too long ago. What readers saw meanwhile depends on why
+    the folder went: a moved partition read as empty after the deletion (rows
+    missing), while a dropped one kept showing its rows until the deletion.
+
+    An empty partition list proves nothing (a transient error or the wrong endpoint
+    looks the same), so it never reports anything as stale.
+    """
+    if not partitions:
+        return []
+    known = {base_of(p.path) for p in partitions}
+    return [b for b in to_drop if b not in known]
+
+
 def _by_column(signature):
     """Group a signature's leaves by top-level column, keeping file order."""
     groups = {}
@@ -238,6 +257,7 @@ class Context:
         self.store = store
         self.root_uri = store.root_uri()
         self.dbx = dbx
+        self.stale = []
         self._fs = None
 
     def fs(self):
@@ -352,6 +372,14 @@ def sync_table(ctx, questdb_name, partitions=None):
     if info is not None and not rebuild:
         registered = parse_show_partitions(ctx.dbx.execute(f"SHOW PARTITIONS {qname}"))
     to_add, to_drop = plan(wanted, registered)
+    stale = stale_bases(to_drop, partitions)
+    if stale:
+        print(f"  WARNING: the catalog was stale for {len(stale)} partition(s) (e.g. {stale[0]}): "
+              "Databricks still pointed at objects QuestDB had already deleted, so between QuestDB's "
+              "change and this sync, queries saw outdated data for them (a moved partition read as "
+              "empty; a dropped one kept its rows until the deletion). Run the sync well within "
+              "QuestDB's cold.storage.gc.partition.grace.period.", file=sys.stderr)
+        ctx.stale.append(name)
     sig, first_cols, extra = check_files(ctx, to_add, table_sig)
 
     statements = []
@@ -528,7 +556,13 @@ def main(argv=None):
         print(f"FAILED: {e}", file=sys.stderr)
         failures = 1
     print(f"{dbx.statements} SQL statement(s) run on the warehouse")
-    return 1 if failures else 0
+    if failures:
+        return 1
+    if ctx.stale:
+        # Synced now, but queries were wrong before: exit 2 so cron monitoring notices.
+        print(f"catalog was stale for: {', '.join(ctx.stale)} (exit code 2)", file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

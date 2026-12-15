@@ -107,6 +107,17 @@ def test_plan_covers_new_moved_and_dropped():
     assert to_drop == ["2-9-0", "4-9-0"]
 
 
+def test_stale_bases_are_the_ones_questdb_no_longer_lists():
+    parts = [cp("t~1/1-10-0/data.parquet"),                 # current base of a moved partition
+             cp("t~1/1-9-0/data.parquet", "deleting"),      # its old base, still in the grace period
+             cp("t~1/3-9-0/data.parquet")]
+    # 1-9-0 still exists (deleting); 2-9-0 is gone entirely: it was garbage collected.
+    assert q2d.stale_bases(["1-9-0", "2-9-0"], parts) == ["2-9-0"]
+    assert q2d.stale_bases([], parts) == []
+    # No partitions at all (a transient error, the wrong endpoint) proves nothing.
+    assert q2d.stale_bases(["1-9-0", "2-9-0"], []) == []
+
+
 def test_fingerprint_changes_with_any_partition():
     a = q2d.wanted_partitions([cp("t~1/1-9-0/data.parquet")], "s3://b/")
     b = q2d.wanted_partitions([cp("t~1/1-10-0/data.parquet")], "s3://b/")

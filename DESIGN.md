@@ -210,9 +210,11 @@ misidentify a partition.
 additions and removals are separate statements. With add-then-drop, a moved
 partition is visible twice for the second or so between them. The alternative
 (drop then add) leaves a short gap instead. Moves only happen after a re-upload or
-a compaction, so the window is rare. A fully atomic move is not available:
-`RENAME PARTITION` is not metadata-only, and `SET LOCATION` cannot be used without
-reading every partition's location.
+a compaction, so the window is rare. A run that stops between the two statements
+leaves the duplicate until the next run, whose diff removes it (the old folder is no
+longer wanted). A fully atomic move is not available: `RENAME PARTITION` is not
+metadata-only, and `SET LOCATION` cannot be used without reading every partition's
+location.
 
 **Run the sync more often than QuestDB's GC grace period** (30 minutes by
 default), for example every 15 minutes. If QuestDB deletes an object Databricks
@@ -220,6 +222,21 @@ still references, Databricks treats the partition as empty, with no error: a tes
 table read 197 rows instead of 269 after QuestDB garbage collected two partitions.
 The next sync dropped the stale registrations without opening them and added the
 current objects, after which the counts matched QuestDB again.
+
+**Staleness is detected, at no extra cost.** QuestDB lists a replaced or dropped
+partition as `deleting` until its grace period ends, so a registered folder that is
+missing from `table_cold_partitions()` in every state was garbage collected while
+Databricks pointed at it. The sync warns and exits with code 2 (synced, but the
+catalog had been stale). What readers saw meanwhile depends on the cause: a moved
+partition read as empty after the deletion (rows missing), while a dropped one kept
+its rows until the deletion, after which reading it as empty was correct. An empty
+`table_cold_partitions()` result never counts as evidence: a transient error or the
+wrong endpoint looks the same, so nothing is reported stale, and the sync refuses to
+empty the table unless `--allow-empty`. A "last sync" timestamp property was
+considered and rejected:
+writing it on every run needs a SQL statement, which would wake the warehouse on
+runs that otherwise use no compute; and a cron that stops running is better caught
+by the scheduler's own monitoring.
 
 ## All tables, renames and drops
 
