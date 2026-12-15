@@ -107,15 +107,31 @@ def test_plan_covers_new_moved_and_dropped():
     assert to_drop == ["2-9-0", "4-9-0"]
 
 
-def test_stale_bases_are_the_ones_questdb_no_longer_lists():
-    parts = [cp("t~1/1-10-0/data.parquet"),                 # current base of a moved partition
-             cp("t~1/1-9-0/data.parquet", "deleting"),      # its old base, still in the grace period
-             cp("t~1/3-9-0/data.parquet")]
-    # 1-9-0 still exists (deleting); 2-9-0 is gone entirely: it was garbage collected.
-    assert q2d.stale_bases(["1-9-0", "2-9-0"], parts) == ["2-9-0"]
-    assert q2d.stale_bases([], parts) == []
-    # No partitions at all (a transient error, the wrong endpoint) proves nothing.
-    assert q2d.stale_bases(["1-9-0", "2-9-0"], []) == []
+def test_stale_bases_are_the_ones_whose_object_is_gone():
+    # 1-9-0: old base of a partition moved by a COMPACT just now. table_cold_partitions()
+    # no longer lists it, but the object still exists until the grace period ends, so
+    # an ordinary move must NOT be reported as stale.
+    # 2-9-0: object already garbage collected. 3-9-0: the store could not tell (error).
+    exists = {"1-9-0": True, "2-9-0": False, "3-9-0": None}.get
+    assert q2d.stale_bases(["1-9-0", "2-9-0", "3-9-0"], exists) == ["2-9-0"]
+    assert q2d.stale_bases([], exists) == []
+
+
+def test_object_exists(tmp_path):
+    import pyarrow.fs as pafs
+    from parquet_footer import object_exists
+
+    (tmp_path / "t~1" / "1-9-0").mkdir(parents=True)
+    (tmp_path / "t~1" / "1-9-0" / "data.parquet").write_bytes(b"x")
+    fs = pafs.LocalFileSystem()
+    assert object_exists(fs, f"{tmp_path}/t~1/1-9-0/data.parquet") is True
+    assert object_exists(fs, f"{tmp_path}/t~1/2-9-0/data.parquet") is False
+
+    class Broken:
+        def get_file_info(self, path):
+            raise OSError("AccessDenied")
+
+    assert object_exists(Broken(), "b/t~1/1-9-0/data.parquet") is None
 
 
 def test_fingerprint_changes_with_any_partition():

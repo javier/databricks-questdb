@@ -58,6 +58,8 @@ PROP_SCHEMA = "questdb.parquet-schema"
 VIEW_SUFFIX = "_ts"
 # Partitions per ALTER TABLE statement.
 CHUNK = 100
+# Exit code when the sync worked but found the catalog had been stale (argparse uses 2).
+EXIT_STALE = 3
 
 Wanted = namedtuple("Wanted", ["base", "start", "uri", "path"])
 
@@ -129,23 +131,23 @@ def plan(wanted, registered):
     return to_add, to_drop
 
 
-def stale_bases(to_drop, partitions):
-    """Registered folders QuestDB no longer reports in any state: it has garbage collected them.
+def stale_bases(to_drop, exists):
+    """Registered folders whose object is already gone: QuestDB garbage collected it.
 
-    QuestDB lists a replaced or dropped partition as `deleting` until its grace period
-    ends and removes the object only then, so a registered folder missing from
-    table_cold_partitions() altogether was deleted while Databricks still pointed at
-    it: the previous sync ran too long ago. What readers saw meanwhile depends on why
-    the folder went: a moved partition read as empty after the deletion (rows
-    missing), while a dropped one kept showing its rows until the deletion.
+    `exists(base)` asks the object store and returns True, False, or None when it
+    cannot tell. Only a definite False counts: any error is "unknown, not stale".
 
-    An empty partition list proves nothing (a transient error or the wrong endpoint
-    looks the same), so it never reports anything as stale.
+    table_cold_partitions() cannot answer this. It has one row per partition, for its
+    newest base only, so the previous base of a moved partition vanishes from it at
+    once even though QuestDB deletes the object only after the grace period. Asking
+    the store costs one request per folder being dropped, and most runs drop none.
+
+    A folder that is gone while still registered means the previous sync ran too long
+    ago. What readers saw meanwhile depends on why it went: a moved partition read as
+    empty after the deletion (rows missing), while a dropped one kept its rows until
+    the deletion.
     """
-    if not partitions:
-        return []
-    known = {base_of(p.path) for p in partitions}
-    return [b for b in to_drop if b not in known]
+    return [b for b in to_drop if exists(b) is False]
 
 
 def _by_column(signature):
@@ -274,6 +276,13 @@ class Context:
                                        gcs_anonymous=self.args.gcs_anonymous)
         return self._fs
 
+    def object_exists(self, folder):
+        """Whether `<folder>/data.parquet` (relative to the cold storage root) still exists."""
+        from parquet_footer import object_exists
+
+        fs, path_of = self.fs()
+        return object_exists(fs, path_of(f"{folder}/data.parquet"))
+
     def run(self, statements):
         for s in statements:
             if self.args.dry_run:
@@ -378,7 +387,7 @@ def sync_table(ctx, questdb_name, partitions=None):
     if info is not None and not rebuild:
         registered = parse_show_partitions(ctx.dbx.execute(f"SHOW PARTITIONS {qname}"))
     to_add, to_drop = plan(wanted, registered)
-    stale = stale_bases(to_drop, partitions)
+    stale = stale_bases(to_drop, lambda base: ctx.object_exists(f"{tdir or props.get(PROP_TABLE_DIR)}/{base}"))
     if stale:
         print(f"  WARNING: the catalog was stale for {len(stale)} partition(s) (e.g. {stale[0]}): "
               "Databricks still pointed at objects QuestDB had already deleted, so between QuestDB's "
@@ -565,9 +574,10 @@ def main(argv=None):
     if failures:
         return 1
     if ctx.stale:
-        # Synced now, but queries were wrong before: exit 2 so cron monitoring notices.
-        print(f"catalog was stale for: {', '.join(ctx.stale)} (exit code 2)", file=sys.stderr)
-        return 2
+        # Synced now, but queries saw outdated data before: a distinct exit code (argparse
+        # already uses 2 for usage errors) so cron monitoring notices.
+        print(f"catalog was stale for: {', '.join(ctx.stale)} (exit code {EXIT_STALE})", file=sys.stderr)
+        return EXIT_STALE
     return 0
 
 

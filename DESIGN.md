@@ -223,16 +223,21 @@ table read 197 rows instead of 269 after QuestDB garbage collected two partition
 The next sync dropped the stale registrations without opening them and added the
 current objects, after which the counts matched QuestDB again.
 
-**Staleness is detected, at no extra cost.** QuestDB lists a replaced or dropped
-partition as `deleting` until its grace period ends, so a registered folder that is
-missing from `table_cold_partitions()` in every state was garbage collected while
-Databricks pointed at it. The sync warns and exits with code 2 (synced, but the
-catalog had been stale). What readers saw meanwhile depends on the cause: a moved
-partition read as empty after the deletion (rows missing), while a dropped one kept
-its rows until the deletion, after which reading it as empty was correct. An empty
-`table_cold_partitions()` result never counts as evidence: a transient error or the
-wrong endpoint looks the same, so nothing is reported stale, and the sync refuses to
-empty the table unless `--allow-empty`. A "last sync" timestamp property was
+**Staleness is detected by asking the object store.** For each folder the sync is
+about to drop, it checks whether `<folder>/data.parquet` still exists (one request
+per dropped folder; most runs drop none, and no warehouse is involved). A definite
+"not found" means QuestDB garbage collected the object while Databricks pointed at
+it: the sync warns and exits with code 3 (synced, but the catalog had been stale;
+2 is argparse's usage error). Any other error counts as unknown, never as stale.
+What readers saw meanwhile depends on the cause: a moved partition read as empty
+after the deletion (rows missing), while a dropped one kept its rows until the
+deletion, after which reading it as empty was correct.
+
+`table_cold_partitions()` cannot be used for this: it returns one row per partition,
+for its newest active, otherwise deleting, otherwise pending base. The previous base
+of a moved partition therefore vanishes from it at once, although QuestDB deletes the
+object only after the grace period, so "absent from the function" fires on every
+ordinary move. No SQL function lists all bases. A "last sync" timestamp property was
 considered and rejected:
 writing it on every run needs a SQL statement, which would wake the warehouse on
 runs that otherwise use no compute; and a cron that stops running is better caught

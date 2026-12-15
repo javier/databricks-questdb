@@ -78,6 +78,14 @@ def read_footer(fs, path):
         raise SyncError(f"{path}: cannot read the Parquet footer: {e}") from e
 
 
+def object_exists(fs, path):
+    """True or False if the object store says so, None when it cannot tell (any other error)."""
+    try:
+        return fs.get_file_info(path).type != pafs.FileType.NotFound
+    except Exception:  # permissions, network, throttling: unknown, never "missing"
+        return None
+
+
 def physical_signature(metadata):
     """Each leaf column's path, physical type and logical type, as stored in the file.
 

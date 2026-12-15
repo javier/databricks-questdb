@@ -26,7 +26,7 @@ table renames and, on request, drops.
 > object after that period. If Databricks still points at it, Databricks does **not**
 > fail: it reads the partition as empty, so a moved partition's rows silently go
 > missing from queries until the next sync (verified: 197 rows instead of 269). A sync
-> that finds the catalog had gone stale says so and exits with code 2, so cron
+> that finds the catalog had gone stale says so and exits with code 3, so cron
 > monitoring can alert on it.
 
 ## Protecting QuestDB's files
@@ -214,13 +214,15 @@ python questdb_to_databricks.py --catalog main --schema questdb --all-tables
 | `--verify-read-only` | have Unity Catalog confirm it cannot write to the location first |
 | `--no-ns-view` | do not create the `<table>_ts` view for nanosecond tables |
 
-Exit codes: `0` success; `1` a table failed (others still sync); `2` everything
-synced, but the catalog had been stale: some registered partitions pointed at objects
-QuestDB had already deleted, so queries saw outdated data for them before this run (a
-moved partition read as empty; a dropped one kept its rows until the deletion). See
-the note at the top: sync more often. When QuestDB returns no partitions at all for a
-table, nothing is reported as stale and the sync refuses to empty the table unless
-`--allow-empty` is given.
+Exit codes: `0` success; `1` a table failed (others still sync); `2` invalid
+arguments; `3` everything synced, but the catalog had been stale: some registered
+partitions pointed at objects QuestDB had already deleted, so queries saw outdated
+data for them before this run (a moved partition read as empty; a dropped one kept its
+rows until the deletion). See the note at the top: sync more often. To tell, the sync
+asks the object store whether each folder it is about to drop still has its object
+(one request per dropped folder, usually none); any error there counts as unknown,
+not stale. When QuestDB returns no partitions at all for a table, the sync refuses to
+empty it unless `--allow-empty` is given.
 
 ### Renames and drops
 
