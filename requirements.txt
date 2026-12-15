@@ -1,0 +1,8 @@
+# QuestDB over QWP (table_cold_partitions(), tables()); Python 3.10+
+questdb[dataframe]>=6.1,<7
+# Parquet footers on S3, Azure Blob Storage, GCS or a filesystem
+pyarrow>=26,<27
+# AWS profile and SSO credentials for reading footers on S3
+boto3>=1.35
+# Unity Catalog REST and SQL Statement Execution APIs
+databricks-sdk>=0.40
