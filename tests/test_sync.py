@@ -166,7 +166,8 @@ def test_create_table_sql():
 def test_ns_view_sql():
     sql = q2d.ns_view_sql("`c`.`s`.`t_ts`", "`c`.`s`.`t`", ["ts"])
     assert sql == ("CREATE OR REPLACE VIEW `c`.`s`.`t_ts` AS SELECT * EXCEPT (`ts`), "
-                   "timestamp_micros(`ts` DIV 1000) AS `ts`, `ts` AS `ts_ns` FROM `c`.`s`.`t`")
+                   "timestamp_micros((`ts` - pmod(`ts`, 1000)) DIV 1000) AS `ts`, `ts` AS `ts_ns` "
+                   "FROM `c`.`s`.`t`")
 
 
 # Parquet types and signatures

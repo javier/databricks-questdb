@@ -267,7 +267,8 @@ using the `questdb.registered-by` marker and `questdb.table-dir`:
 | numeric, boolean, ... | native | native |
 
 For tables with nanosecond columns the tool creates a view by default,
-`<table>_ts`, exposing each of them as `TIMESTAMP` (truncated to microseconds) next
+`<table>_ts`, exposing each of them as `TIMESTAMP` (floored to microseconds, exact
+for pre-1970 values too: `(ns - pmod(ns, 1000)) DIV 1000`) next
 to `<column>_ns` with the exact value. The nanosecond columns come from the stored
 signature, so the view is recreated when it is missing (checked through REST) or
 when columns are added (a view fixes its column list when it is created).

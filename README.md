@@ -154,7 +154,7 @@ table directory on every query; on a demo table that was 99.5 of a 100-second qu
 Databricks cannot read nanosecond Parquet timestamps as `TIMESTAMP` ("Unsupported time
 unit in Parquet TimestampType"); as `BIGINT` they keep every digit. For every table
 with nanosecond columns the tool also creates a view, `<table>_ts`, where each of
-them is a `TIMESTAMP` (truncated to microseconds) next to `<column>_ns` with the exact
+them is a `TIMESTAMP` (floored to microseconds) next to `<column>_ns` with the exact
 value; the other columns pass through. The view is kept up to date when columns are
 added, recreated if it goes missing, renamed with its table and dropped with it.
 `--no-ns-view` turns this off.

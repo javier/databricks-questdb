@@ -242,10 +242,16 @@ def set_properties_sql(name, props):
 
 
 def ns_view_sql(view, table, ns_columns):
-    """A view exposing nanosecond columns as TIMESTAMP (truncated to micros) next to the exact value."""
+    """A view exposing nanosecond columns as TIMESTAMP (floored to micros) next to the exact value.
+
+    `(ns - pmod(ns, 1000)) DIV 1000` is an exact floor for negative values too, where
+    `ns DIV 1000` alone would truncate toward zero; going through a DOUBLE would lose
+    precision at nanosecond epoch magnitudes.
+    """
     except_ = ", ".join(quote_ident(c) for c in ns_columns)
-    conv = ", ".join(f"timestamp_micros({quote_ident(c)} DIV 1000) AS {quote_ident(c)}, "
-                     f"{quote_ident(c)} AS {quote_ident(c + '_ns')}" for c in ns_columns)
+    conv = ", ".join(f"timestamp_micros(({quote_ident(c)} - pmod({quote_ident(c)}, 1000)) DIV 1000) "
+                     f"AS {quote_ident(c)}, {quote_ident(c)} AS {quote_ident(c + '_ns')}"
+                     for c in ns_columns)
     return f"CREATE OR REPLACE VIEW {view} AS SELECT * EXCEPT ({except_}), {conv} FROM {table}"
 
 
