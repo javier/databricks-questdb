@@ -1,0 +1,50 @@
+# Secrets: never commit credentials
+# Matches any API token file at any depth, e.g. javier_dev.api_token or .api_token
+*.api_token
+*.api_token.*
+.databrickscfg
+.env
+.env.*
+!.env.example
+
+# Byte-compiled / optimized files
+__pycache__/
+*.py[codz]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+
+# Virtual environments
+.venv
+venv/
+env/
+.python-version
+
+# Test, coverage and tooling caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+
+# Jupyter
+.ipynb_checkpoints
+
+# Databricks CLI / bundle local state
+.databricks/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Personal, local-only notes
+*.local.md
