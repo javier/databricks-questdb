@@ -318,3 +318,10 @@ Databricks compute is metered, so tests are layered:
    unchanged run that must not start the warehouse. Row counts were compared with
    QuestDB after every step, and the bucket was checked for objects Databricks
    could have written (none).
+4. **Databricks, QuestDB 4.2.1 cold storage (Hive keys):** two nanosecond tables,
+   one with arrays as raw binary and one as Parquet LIST, registered through the
+   same sync path (the partition list built from the immutable `sealed` keys, as the
+   server was no longer running). Row counts matched the footers in all 18
+   partitions, LIST arrays read as `ARRAY<ARRAY<DOUBLE>>`, and the `_ts` view's
+   microsecond floor matched the exact nanoseconds on every row (also checked on
+   negative values: -1500 ns floors to -2 us, where plain division gives -1).

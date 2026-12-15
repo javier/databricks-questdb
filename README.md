@@ -246,7 +246,7 @@ filesystem. The tool takes QuestDB's own store string for all of them:
 
 The QuestDB side and the footer checks are tested against all four backends (S3,
 Azurite, fake-gcs-server and a local filesystem). Registration in Databricks is tested
-on AWS only.
+on AWS only, with both QuestDB 5.0 per-version keys and 4.x Hive keys.
 
 ## Tests
 
