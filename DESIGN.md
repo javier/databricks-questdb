@@ -237,8 +237,17 @@ deletion, after which reading it as empty was correct.
 for its newest active, otherwise deleting, otherwise pending base. The previous base
 of a moved partition therefore vanishes from it at once, although QuestDB deletes the
 object only after the grace period, so "absent from the function" fires on every
-ordinary move. No SQL function lists all bases. A "last sync" timestamp property was
-considered and rejected:
+ordinary move. No SQL function lists all bases.
+
+Verified end to end on QuestDB Enterprise 5.0 (with the partition grace period set to
+3 minutes): a sync right after `COMPACT PARTITION`, while the old base was already
+absent from `table_cold_partitions()` but still in the bucket, swapped the partition
+with no warning and exit code 0; after moving one partition and dropping another and
+waiting for QuestDB to delete both objects, the next sync reported both as stale and
+exited with 3; the counts then matched QuestDB, and a follow-up run exited 0 with no
+warehouse statement.
+
+A "last sync" timestamp property was considered and rejected:
 writing it on every run needs a SQL statement, which would wake the warehouse on
 runs that otherwise use no compute; and a cron that stops running is better caught
 by the scheduler's own monitoring.
